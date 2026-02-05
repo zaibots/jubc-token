@@ -1,0 +1,640 @@
+================================================================================
+GHO v3.3.0 → v3.6.0 MIGRATION SPEC
+================================================================================
+
+This document lists every file, interface, library, and code location in the
+gho-origin repo that needs to change to migrate from aave-v3-origin v3.3.0
+to v3.6.0. Organized by category.
+
+
+================================================================================
+SECTION 1: DELETED/MOVED FILES IN aave-v3-origin
+================================================================================
+
+FILE REMOVED: aave-v3-origin/contracts/dependencies/openzeppelin/contracts/SafeCast.sol
+  NEW LOCATION: openzeppelin-contracts/contracts/utils/math/SafeCast.sol
+  AFFECTED GHO FILES:
+    - src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol (line 5)
+    - src/contracts/facilitators/aave/tokens/base/ScaledBalanceTokenBase.sol (line 4)
+
+
+================================================================================
+SECTION 2: CONSTRUCTOR SIGNATURE CHANGES IN BASE CLASSES
+================================================================================
+
+2a. MintableIncentivizedERC20 constructor
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/MintableIncentivizedERC20.sol
+    v3.3.0: constructor(IPool pool, string memory name, string memory symbol, uint8 decimals)
+    v3.6.0: constructor(IPool pool, string memory name, string memory symbol, uint8 decimals, address rewardsController)
+    ADDED PARAM: address rewardsController
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/base/ScaledBalanceTokenBase.sol (line 24)
+        calls: MintableIncentivizedERC20(pool, name, symbol, decimals)
+        NEEDS: MintableIncentivizedERC20(pool, name, symbol, decimals, rewardsController)
+
+2b. IncentivizedERC20 constructor
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/IncentivizedERC20.sol
+    v3.3.0: constructor(IPool pool, string memory name_, string memory symbol_, uint8 decimals_)
+    v3.6.0: constructor(IPool pool, string memory name_, string memory symbol_, uint8 decimals_, address rewardsController)
+    ADDED PARAM: address rewardsController
+    NOTE: Called by MintableIncentivizedERC20, not directly by GHO
+
+2c. ScaledBalanceTokenBase constructor (aave-v3-origin version)
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/ScaledBalanceTokenBase.sol
+    v3.3.0: constructor(IPool pool, string memory name, string memory symbol, uint8 decimals)
+    v3.6.0: constructor(IPool pool, string memory name, string memory symbol, uint8 decimals, address rewardsController)
+    ADDED PARAM: address rewardsController
+    NOTE: GhoAToken imports this directly from aave-v3-origin.
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoAToken.sol (line 54-55)
+        calls: ScaledBalanceTokenBase(pool, 'GHO_ATOKEN_IMPL', 'GHO_ATOKEN_IMPL', 0)
+        NEEDS: ScaledBalanceTokenBase(pool, 'GHO_ATOKEN_IMPL', 'GHO_ATOKEN_IMPL', 0, rewardsController)
+
+2d. GHO custom ScaledBalanceTokenBase constructor
+    PATH: src/contracts/facilitators/aave/tokens/base/ScaledBalanceTokenBase.sol
+    CURRENT: constructor(IPool pool, string memory name, string memory symbol, uint8 decimals)
+    NEEDS: constructor(IPool pool, string memory name, string memory symbol, uint8 decimals, address rewardsController)
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol (line 79)
+        calls: ScaledBalanceTokenBase(pool, 'GHO_VARIABLE_DEBT_TOKEN_IMPL', 'GHO_VARIABLE_DEBT_TOKEN_IMPL', 0)
+        NEEDS: ScaledBalanceTokenBase(pool, ..., 0, rewardsController)
+
+2e. VersionedInitializable constructor
+    PATH: aave-v3-origin/contracts/misc/aave-upgradeability/VersionedInitializable.sol
+    v3.3.0: no constructor
+    v3.6.0: constructor() { lastInitializedRevision = getRevision(); }
+    IMPACT: Implementation contracts can no longer be initialized after deployment
+            unless overridden. GhoAaveListingProcedure._deployGhoVariableDebtTokenImpl()
+            calls initialize on the impl after construction — this will revert.
+    AFFECTED GHO FILES:
+      - src/deployments/contracts/procedures/GhoAaveListingProcedure.sol (line 18-25)
+
+
+================================================================================
+SECTION 3: TYPE CHANGES IN BASE CLASSES
+================================================================================
+
+3a. _mint / _burn parameter type
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/MintableIncentivizedERC20.sol
+    v3.3.0: _mint(address account, uint128 amount)
+    v3.6.0: _mint(address account, uint120 amount)
+    v3.3.0: _burn(address account, uint128 amount)
+    v3.6.0: _burn(address account, uint120 amount)
+    TYPE CHANGE: uint128 → uint120
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol
+        line 291: _burn(sender, discountScaled.toUint128())
+        line 312: _burn(recipient, discountScaled.toUint128())
+        line 355: _burn(user, discountScaled.toUint128())
+        line 396: _mint(onBehalfOf, (amountScaled - discountScaled).toUint128())
+        line 398: _burn(onBehalfOf, (discountScaled - amountScaled).toUint128())
+        line 445: _burn(user, previousScaledBalance.toUint128())
+        line 447: _burn(user, (amountScaled + discountScaled).toUint128())
+        ALL NEED: .toUint128() → .toUint120()
+      - src/contracts/facilitators/aave/tokens/base/ScaledBalanceTokenBase.sol
+        line 46: _mint(onBehalfOf, amountScaled.toUint128())
+        line 67: _burn(user, amountScaled.toUint128())
+        BOTH NEED: .toUint128() → .toUint120()
+
+3b. _transfer parameter type
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/IncentivizedERC20.sol
+    v3.3.0: _transfer(address sender, address recipient, uint128 amount)
+    v3.6.0: _transfer(address sender, address recipient, uint120 amount)
+    TYPE CHANGE: uint128 → uint120
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoAToken.sol (line 184)
+        CURRENT: function _transfer(address from, address to, uint128 amount) internal override
+        NEEDS:   function _transfer(address from, address to, uint120 amount) internal override
+
+3c. UserState.balance type
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/IncentivizedERC20.sol
+    v3.3.0: struct UserState { uint128 balance; uint128 additionalData; }
+    v3.6.0: struct UserState { uint120 balance; DelegationMode delegationMode; uint128 additionalData; }
+    TYPE CHANGE: uint128 → uint120, added DelegationMode field
+    IMPACT: Storage layout change. Any code reading _userState directly.
+
+3d. _incentivesController → REWARDS_CONTROLLER
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/IncentivizedERC20.sol
+    v3.3.0: IAaveIncentivesController internal _incentivesController (mutable storage)
+    v3.6.0: IAaveIncentivesController internal __deprecated_incentivesController
+            IAaveIncentivesController public immutable REWARDS_CONTROLLER (immutable, set in constructor)
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoAToken.sol (line 71)
+        CURRENT: _incentivesController = incentivesController;
+        IMPACT: _incentivesController still exists as deprecated storage slot, but
+                getIncentivesController() now returns REWARDS_CONTROLLER immutable
+      - src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol (line 100)
+        CURRENT: _incentivesController = incentivesController;
+        SAME IMPACT
+
+
+================================================================================
+SECTION 4: INTERFACE SIGNATURE CHANGES — INITIALIZATION
+================================================================================
+
+4a. IInitializableAToken.initialize
+    PATH: aave-v3-origin/contracts/interfaces/IInitializableAToken.sol
+    v3.3.0: initialize(IPool pool, address treasury, address underlyingAsset,
+              IAaveIncentivesController incentivesController, uint8 aTokenDecimals,
+              string calldata aTokenName, string calldata aTokenSymbol, bytes calldata params)
+            SELECTOR: 0x183fb413 (8 params)
+    v3.6.0: initialize(IPool pool, address underlyingAsset, uint8 aTokenDecimals,
+              string calldata aTokenName, string calldata aTokenSymbol, bytes calldata params)
+            SELECTOR: 0x7fdd585f (6 params)
+    REMOVED PARAMS: treasury, incentivesController
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoAToken.sol (lines 60-69)
+        CURRENT: 8-param initialize
+        NEEDS: 6-param initialize
+
+4b. IInitializableDebtToken.initialize
+    PATH: aave-v3-origin/contracts/interfaces/IInitializableDebtToken.sol
+    v3.3.0: initialize(IPool pool, address underlyingAsset,
+              IAaveIncentivesController incentivesController, uint8 debtTokenDecimals,
+              string memory debtTokenName, string memory debtTokenSymbol, bytes calldata params)
+            (7 params)
+    v3.6.0: initialize(IPool pool, address underlyingAsset, uint8 debtTokenDecimals,
+              string memory debtTokenName, string memory debtTokenSymbol, bytes calldata params)
+            (6 params)
+    REMOVED PARAM: incentivesController
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol (lines 85-93)
+        CURRENT: 7-param initialize
+        NEEDS: 6-param initialize
+
+4c. ConfiguratorLogic.executeInitReserve — how the pool calls initialize
+    PATH: aave-v3-origin/contracts/protocol/libraries/logic/ConfiguratorLogic.sol
+    v3.3.0 encodes AToken init:
+      abi.encodeWithSelector(IInitializableAToken.initialize.selector,
+        pool, input.treasury, input.underlyingAsset, input.incentivesController,
+        underlyingAssetDecimals, input.aTokenName, input.aTokenSymbol, input.params)
+    v3.6.0 encodes AToken init:
+      abi.encodeWithSelector(IInitializableAToken.initialize.selector,
+        pool, input.underlyingAsset, underlyingAssetDecimals,
+        input.aTokenName, input.aTokenSymbol, input.params)
+    v3.3.0 encodes DebtToken init:
+      abi.encodeWithSelector(IInitializableDebtToken.initialize.selector,
+        pool, input.underlyingAsset, input.incentivesController,
+        underlyingAssetDecimals, input.variableDebtTokenName, input.variableDebtTokenSymbol, input.params)
+    v3.6.0 encodes DebtToken init:
+      abi.encodeWithSelector(IInitializableDebtToken.initialize.selector,
+        pool, input.underlyingAsset, underlyingAssetDecimals,
+        input.variableDebtTokenName, input.variableDebtTokenSymbol, input.params)
+
+4d. ConfiguratorInputTypes.InitReserveInput struct
+    PATH: aave-v3-origin/contracts/protocol/libraries/types/ConfiguratorInputTypes.sol
+    v3.3.0 (13 fields):
+      address aTokenImpl
+      address variableDebtTokenImpl
+      bool useVirtualBalance                    ← REMOVED
+      address interestRateStrategyAddress        ← REMOVED
+      address underlyingAsset
+      address treasury                           ← REMOVED
+      address incentivesController               ← REMOVED
+      string aTokenName
+      string aTokenSymbol
+      string variableDebtTokenName
+      string variableDebtTokenSymbol
+      bytes params
+      bytes interestRateData
+    v3.6.0 (9 fields):
+      address aTokenImpl
+      address variableDebtTokenImpl
+      address underlyingAsset
+      string aTokenName
+      string aTokenSymbol
+      string variableDebtTokenName
+      string variableDebtTokenSymbol
+      bytes params
+      bytes interestRateData
+    REMOVED FIELDS: useVirtualBalance, interestRateStrategyAddress, treasury, incentivesController
+    AFFECTED GHO FILES:
+      - src/deployments/projects/aave-v3-gho-facilitator/AaveV3GhoTestListing.sol
+      - scripts/DeployAndListGho.s.sol (lines 115-126)
+      - scripts/ListGhoInPool.s.sol (lines 95-106)
+
+4e. ConfiguratorInputTypes.UpdateATokenInput struct
+    PATH: aave-v3-origin/contracts/protocol/libraries/types/ConfiguratorInputTypes.sol
+    v3.3.0: { asset, treasury, incentivesController, name, symbol, implementation, params }
+    v3.6.0: { asset, name, symbol, implementation, params }
+    REMOVED FIELDS: treasury, incentivesController
+
+4f. ConfiguratorInputTypes.UpdateDebtTokenInput struct
+    PATH: aave-v3-origin/contracts/protocol/libraries/types/ConfiguratorInputTypes.sol
+    v3.3.0: { asset, incentivesController, name, symbol, implementation, params }
+    v3.6.0: { asset, name, symbol, implementation, params }
+    REMOVED FIELD: incentivesController
+
+
+================================================================================
+SECTION 5: INTERFACE SIGNATURE CHANGES — IAToken
+================================================================================
+
+5a. IAToken.burn
+    PATH: aave-v3-origin/contracts/interfaces/IAToken.sol
+    v3.3.0: burn(address from, address receiverOfUnderlying, uint256 amount, uint256 index)
+            returns nothing, 4 params
+    v3.6.0: burn(address from, address receiverOfUnderlying, uint256 amount, uint256 scaledAmount, uint256 index)
+            returns bool, 5 params
+    ADDED PARAM: uint256 scaledAmount
+    ADDED RETURN: bool (true if user balance is now zero)
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoAToken.sol (line 104-107)
+        CURRENT: burn(address, address, uint256, uint256) external — reverts
+        NEEDS: burn(address, address, uint256, uint256, uint256) external returns (bool) — reverts
+
+5b. IAToken.transferOnLiquidation
+    PATH: aave-v3-origin/contracts/interfaces/IAToken.sol
+    v3.3.0: transferOnLiquidation(address from, address to, uint256 value)
+            3 params
+    v3.6.0: transferOnLiquidation(address from, address to, uint256 amount, uint256 scaledAmount, uint256 index)
+            5 params
+    ADDED PARAMS: uint256 scaledAmount, uint256 index
+    RENAMED PARAM: value → amount
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoAToken.sol (line 114-116)
+        CURRENT: transferOnLiquidation(address, address, uint256) external — reverts
+        NEEDS: transferOnLiquidation(address, address, uint256, uint256, uint256) external — reverts
+
+5c. IAToken.handleRepayment
+    PATH: aave-v3-origin/contracts/interfaces/IAToken.sol
+    v3.3.0: handleRepayment(address user, address onBehalfOf, uint256 amount) external
+    v3.6.0: FUNCTION REMOVED FROM INTERFACE
+    CRITICAL: The v3.6.0 Pool no longer calls handleRepayment during repayment.
+              GHO uses this to burn tokens on repay and track interest.
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoAToken.sol (lines 147-168)
+        function handleRepayment(address, address onBehalfOf, uint256 amount)
+        This function will no longer be called by the v3.6.0 Pool.
+        GHO REPAYMENT FLOW IS BROKEN WITHOUT THIS CALL.
+
+5d. IAToken.mint (parameter name change only — same selector)
+    v3.3.0: mint(address caller, address onBehalfOf, uint256 amount, uint256 index) returns (bool)
+    v3.6.0: mint(address caller, address onBehalfOf, uint256 scaledAmount, uint256 index) returns (bool)
+    NAME CHANGE ONLY: amount → scaledAmount (same types, same selector)
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoAToken.sol (line 97-99) — still reverts, OK
+
+5e. IAToken.mintToTreasury (parameter name change only — same selector)
+    v3.3.0: mintToTreasury(uint256 amount, uint256 index)
+    v3.6.0: mintToTreasury(uint256 scaledAmount, uint256 index)
+    NAME CHANGE ONLY: still reverts in GHO, OK
+
+5f. IGhoAToken extends IAToken
+    PATH: src/contracts/facilitators/aave/tokens/interfaces/IGhoAToken.sol
+    IMPACT: Since IAToken changes, IGhoAToken inherits the new interface.
+            GhoAToken must implement all new IAToken function signatures.
+
+
+================================================================================
+SECTION 6: INTERFACE SIGNATURE CHANGES — IVariableDebtToken
+================================================================================
+
+6a. IVariableDebtToken.mint
+    PATH: aave-v3-origin/contracts/interfaces/IVariableDebtToken.sol
+    v3.3.0: mint(address user, address onBehalfOf, uint256 amount, uint256 index)
+            returns (bool, uint256) — 4 params
+            SELECTOR: based on (address,address,uint256,uint256)
+    v3.6.0: mint(address user, address onBehalfOf, uint256 amount, uint256 scaledAmount, uint256 index)
+            returns uint256 — 5 params
+            SELECTOR: based on (address,address,uint256,uint256,uint256)
+    CHANGES: added scaledAmount param, return type (bool,uint256) → uint256
+    DIFFERENT SELECTORS (different param count)
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol (lines 145-155)
+        CURRENT: mint(address,address,uint256,uint256) returns (bool,uint256)
+        NEEDS: mint(address,address,uint256,uint256,uint256) returns (uint256)
+
+6b. IVariableDebtToken.burn
+    PATH: aave-v3-origin/contracts/interfaces/IVariableDebtToken.sol
+    v3.3.0: burn(address from, uint256 amount, uint256 index)
+            returns uint256 — param is unscaled amount
+    v3.6.0: burn(address from, uint256 scaledAmount, uint256 index)
+            returns (bool, uint256) — param is scaled amount
+    SAME SELECTOR: burn(address,uint256,uint256)
+    CHANGES: param semantics (unscaled → scaled), return type uint256 → (bool, uint256)
+    CRITICAL: v3.6.0 Pool passes scaledAmount. GHO's _burnScaled does rayDiv(index) internally.
+              If you pass scaledAmount to GHO's burn, it will double-divide.
+              Must convert: amount = scaledAmount.rayMul(index) before calling _burnScaled.
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol (lines 158-165)
+        CURRENT: burn(address,uint256,uint256) returns (uint256) — expects unscaled amount
+        NEEDS: burn(address,uint256,uint256) returns (bool, uint256) — receives scaled amount
+
+6c. IGhoVariableDebtToken extends IVariableDebtToken
+    PATH: src/contracts/facilitators/aave/tokens/interfaces/IGhoVariableDebtToken.sol
+    IMPACT: Since IVariableDebtToken changes, IGhoVariableDebtToken inherits new interface.
+            GhoVariableDebtToken must implement all new function signatures.
+
+
+================================================================================
+SECTION 7: BASE CLASS INTERNAL FUNCTION CHANGES
+================================================================================
+
+7a. DebtTokenBase._decreaseBorrowAllowance
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/DebtTokenBase.sol
+    v3.3.0: _decreaseBorrowAllowance(address delegator, address delegatee, uint256 amount)
+            3 params
+    v3.6.0: _decreaseBorrowAllowance(address delegator, address delegatee, uint256 amount, uint256 correctedAmount)
+            4 params — added correctedAmount
+    AFFECTED GHO FILES:
+      - src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol (line 152)
+        CURRENT: _decreaseBorrowAllowance(onBehalfOf, user, amount)
+        NEEDS: _decreaseBorrowAllowance(onBehalfOf, user, amount, correctedAmount)
+
+7b. ScaledBalanceTokenBase._mintScaled (aave-v3-origin version)
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/ScaledBalanceTokenBase.sol
+    v3.3.0: _mintScaled(address caller, address onBehalfOf, uint256 amount, uint256 index) returns (bool)
+    v3.6.0: _mintScaled(address caller, address onBehalfOf, uint256 amountScaled, uint256 index,
+              function(uint256,uint256) internal pure returns (uint256) getTokenBalance) returns (bool)
+    CHANGES: amount → amountScaled (now pre-scaled), added getTokenBalance function pointer
+    NOTE: GHO has its own ScaledBalanceTokenBase that overrides _mintScaled. See 7d.
+
+7c. ScaledBalanceTokenBase._burnScaled (aave-v3-origin version)
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/ScaledBalanceTokenBase.sol
+    v3.3.0: _burnScaled(address user, address target, uint256 amount, uint256 index) — no return
+    v3.6.0: _burnScaled(address user, address target, uint256 amountScaled, uint256 index,
+              function(uint256,uint256) internal pure returns (uint256) getTokenBalance) returns (bool)
+    CHANGES: amount → amountScaled, added getTokenBalance function pointer, added bool return
+    NOTE: GHO has its own ScaledBalanceTokenBase that overrides _burnScaled. See 7d.
+
+7d. GHO custom ScaledBalanceTokenBase._mintScaled / _burnScaled
+    PATH: src/contracts/facilitators/aave/tokens/base/ScaledBalanceTokenBase.sol
+    CURRENT: _mintScaled(address caller, address onBehalfOf, uint256 amount, uint256 index) returns (bool)
+    CURRENT: _burnScaled(address user, address target, uint256 amount, uint256 index) — no return
+    GhoVariableDebtToken overrides both of these with custom discount logic.
+    IF base class signatures change, the override keyword will cause compilation errors.
+
+7e. IncentivizedERC20._approve
+    PATH: aave-v3-origin/contracts/protocol/tokenization/base/IncentivizedERC20.sol
+    v3.3.0: _approve(address owner, address spender, uint256 amount)
+    v3.6.0: _approve(address owner, address spender, uint256 amount, bool emitEvent)
+    ADDED PARAM: bool emitEvent
+
+7f. IncentivizedERC20.setIncentivesController
+    v3.3.0: function setIncentivesController(IAaveIncentivesController controller) external onlyPoolAdmin
+    v3.6.0: FUNCTION REMOVED
+    IMPACT: Cannot change incentives controller after deployment in v3.6.0
+
+7g. IncentivizedERC20 — new functions in v3.6.0
+    ADDED: renounceAllowance(address owner) external
+    ADDED: _spendAllowance(address owner, address spender, uint256 value) internal
+
+
+================================================================================
+SECTION 8: IPool CHANGES
+================================================================================
+
+8a. IPool.initReserve
+    v3.3.0: initReserve(address asset, address aTokenAddress, address variableDebtAddress, address interestRateStrategyAddress)
+            4 params
+    v3.6.0: initReserve(address asset, address aTokenAddress, address variableDebtAddress)
+            3 params
+    REMOVED PARAM: interestRateStrategyAddress
+
+8b. IPool — new function
+    v3.6.0 ADDED: RESERVE_INTEREST_RATE_STRATEGY() returns (address)
+    Used instead of per-reserve interest rate strategy addresses
+
+
+================================================================================
+SECTION 9: DataTypes CHANGES
+================================================================================
+
+9a. ReserveData struct storage layout
+    v3.3.0: address interestRateStrategyAddress
+    v3.6.0: address __deprecatedInterestRateStrategyAddress
+
+9b. ExecuteBorrowParams struct
+    v3.6.0 ADDED: address interestRateStrategyAddress
+    v3.6.0 REMOVED: uint256 reservesCount
+
+9c. ExecuteSupplyParams struct
+    v3.6.0 ADDED: address user, address interestRateStrategyAddress, uint8 supplierEModeCategory
+
+9d. ReserveConfigurationMap bit layout
+    Bit 252: "virtual accounting is enabled" → DEPRECATED in v3.6.0
+
+
+================================================================================
+SECTION 10: ERROR CONVENTION CHANGES
+================================================================================
+
+v3.3.0: Errors.CALLER_NOT_POOL_ADMIN (string constant)
+v3.6.0: Errors.CallerNotPoolAdmin() (custom error / function-call syntax)
+
+v3.3.0: Errors.ZERO_ADDRESS_NOT_VALID
+v3.6.0: Errors.ZeroAddressNotValid()
+
+v3.3.0: Errors.INVALID_SIGNATURE
+v3.6.0: Errors.InvalidSignature()
+
+v3.3.0: Errors.INVALID_EXPIRATION
+v3.6.0: Errors.InvalidExpiration()
+
+NOTE: The string-constant style still compiles in v3.6.0 as they remain defined
+      alongside the new custom errors. But new code should use the new style.
+      Requires solc >= 0.8.26 for require(cond, CustomError()) syntax.
+
+AFFECTED GHO FILES (if upgrading error style):
+  - src/contracts/facilitators/aave/tokens/GhoAToken.sol
+  - src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol
+  - src/contracts/facilitators/aave/tokens/base/ScaledBalanceTokenBase.sol
+
+
+================================================================================
+SECTION 11: POOL BEHAVIOR CHANGES AFFECTING GHO
+================================================================================
+
+11a. handleRepayment no longer called
+     v3.3.0 BorrowLogic.executeRepay calls:
+       IAToken(aToken).handleRepayment(msg.sender, params.onBehalfOf, paybackAmount)
+     v3.6.0: THIS CALL IS COMPLETELY REMOVED
+     CRITICAL IMPACT: GHO's handleRepayment burns GHO tokens and tracks interest.
+       Without this call, repaid GHO tokens are transferred to the AToken address
+       but never burned. GHO supply accounting breaks.
+     AFFECTED GHO FILES:
+       - src/contracts/facilitators/aave/tokens/GhoAToken.sol (lines 147-168)
+
+11b. Debt token burn now passes scaledAmount instead of amount
+     v3.3.0: IVariableDebtToken.burn(from, paybackAmount, index)
+     v3.6.0: IVariableDebtToken.burn(from, scaledPaybackAmount, index)
+     The pool computes: scaledAmount = paybackAmount.getVTokenBurnScaledAmount(index)
+     GHO's _burnScaled internally does: amountScaled = amount.rayDiv(index)
+     IF v3.6.0 passes pre-scaled amount, GHO would double-scale.
+
+11c. Debt token mint now passes scaledAmount as extra parameter
+     v3.3.0: IVariableDebtToken.mint(user, onBehalfOf, amount, index) returns (bool, uint256)
+     v3.6.0: IVariableDebtToken.mint(user, onBehalfOf, amount, scaledAmount, index) returns (uint256)
+     The unscaled amount is still passed. scaledAmount is additional.
+
+
+================================================================================
+SECTION 12: COMPLETE FILE-BY-FILE CHANGE LIST
+================================================================================
+
+--- src/contracts/facilitators/aave/tokens/GhoAToken.sol ---
+  IMPORTS TO FIX:
+    - ScaledBalanceTokenBase import points to aave-v3-origin (constructor changed)
+    - IAToken interface changed (burn, transferOnLiquidation, handleRepayment)
+    - IInitializableAToken interface changed (initialize)
+  CONSTRUCTOR:
+    - ScaledBalanceTokenBase needs 5th param (rewardsController)
+  FUNCTIONS TO CHANGE:
+    - initialize: 8 params → 6 params (remove treasury, incentivesController)
+    - burn: 4 params → 5 params, add return bool
+    - transferOnLiquidation: 3 params → 5 params
+    - handleRepayment: removed from IAToken, keep for backward compat but won't be called
+    - _transfer: uint128 → uint120
+
+--- src/contracts/facilitators/aave/tokens/GhoVariableDebtToken.sol ---
+  IMPORTS TO FIX:
+    - SafeCast path moved (file deleted from old location)
+    - IVariableDebtToken interface changed (mint, burn)
+    - IInitializableDebtToken interface changed (initialize)
+    - DebtTokenBase changed (_decreaseBorrowAllowance)
+  CONSTRUCTOR:
+    - ScaledBalanceTokenBase (custom) needs 5th param (rewardsController)
+  FUNCTIONS TO CHANGE:
+    - initialize: 7 params → 6 params (remove incentivesController)
+    - mint: 4 params returns (bool,uint256) → 5 params returns uint256
+    - burn: same params but semantics change (amount → scaledAmount),
+            return uint256 → (bool, uint256)
+    - _decreaseBorrowAllowance call: 3 args → 4 args
+    - All .toUint128() calls on _mint/_burn → .toUint120()
+
+--- src/contracts/facilitators/aave/tokens/base/ScaledBalanceTokenBase.sol ---
+  IMPORTS TO FIX:
+    - SafeCast path moved
+    - MintableIncentivizedERC20 constructor changed
+  CONSTRUCTOR:
+    - 4 params → 5 params (add rewardsController)
+    - MintableIncentivizedERC20 call: 4 args → 5 args
+  FUNCTIONS TO CHANGE:
+    - _mintScaled: toUint128() → toUint120()
+    - _burnScaled: toUint128() → toUint120()
+
+--- src/contracts/facilitators/aave/tokens/interfaces/IGhoAToken.sol ---
+  IMPACT: Extends IAToken which changed. All implementing contracts must update.
+
+--- src/contracts/facilitators/aave/tokens/interfaces/IGhoVariableDebtToken.sol ---
+  IMPACT: Extends IVariableDebtToken which changed. All implementing contracts must update.
+
+--- src/deployments/contracts/procedures/GhoAaveListingProcedure.sol ---
+  CHANGES NEEDED:
+    - _deployGhoATokenImpl: GhoAToken constructor needs rewardsController, treasury params
+    - _deployGhoVariableDebtTokenImpl: GhoVariableDebtToken constructor needs rewardsController
+    - _deployGhoVariableDebtTokenImpl: initialize call params changed (6 instead of 7)
+    - VersionedInitializable now has constructor that blocks re-init of impl
+
+--- src/deployments/projects/aave-v3-gho-facilitator/AaveV3GhoTestListing.sol ---
+  CHANGES NEEDED:
+    - ConfiguratorInputTypes.InitReserveInput struct: 13 fields → 9 fields
+    - Other ConfiguratorInputTypes struct changes
+
+--- src/deployments/projects/aave-v3-gho-facilitator/batches/GhoAaveListingBatch.sol ---
+  CHANGES NEEDED:
+    - Inherits GhoAaveListingProcedure which changes
+    - MarketReport struct may have changed
+
+--- scripts/DeployAndListGho.s.sol ---
+  CHANGES NEEDED:
+    - ConfiguratorInputTypes.InitReserveInput: 13 fields → 9 fields
+    - Must deploy wrapper contracts instead of base GhoAToken/GhoVariableDebtToken
+
+--- scripts/ListGhoInPool.s.sol ---
+  CHANGES NEEDED:
+    - ConfiguratorInputTypes.InitReserveInput: 13 fields → 9 fields
+    - ATOKEN_IMPL / VAR_DEBT_TOKEN_IMPL must point to wrapper contracts
+
+
+================================================================================
+SECTION 13: ADDITIONAL FILES IMPORTING FROM aave-v3-origin (NO CHANGES NEEDED)
+================================================================================
+
+These files import from aave-v3-origin but use interfaces/libraries that
+DID NOT CHANGE between v3.3.0 and v3.6.0:
+
+  - src/contracts/facilitators/aave/interestStrategy/GhoDiscountRateStrategy.sol
+    imports: WadRayMath (unchanged)
+
+  - src/contracts/facilitators/aave/misc/UiGhoDataProvider.sol
+    imports: IERC20, IPool, DataTypes
+    NOTE: DataTypes struct changes may or may not affect depending on usage
+
+  - src/contracts/facilitators/flashMinter/GhoFlashMinter.sol
+    imports: IACLManager, IPoolAddressesProvider, PercentageMath (all unchanged)
+
+  - src/contracts/facilitators/flashMinter/interfaces/IGhoFlashMinter.sol
+    imports: IPoolAddressesProvider (unchanged)
+
+  - src/contracts/facilitators/gsm/GhoReserve.sol
+    imports: VersionedInitializable (constructor added — may affect)
+
+  - src/contracts/facilitators/gsm/Gsm.sol
+    imports: VersionedInitializable, IERC20, GPv2SafeERC20
+
+  - src/contracts/facilitators/gsm/Gsm4626.sol
+    imports: IERC20, GPv2SafeERC20 (unchanged)
+
+  - src/contracts/facilitators/gsm/feeStrategy/FixedFeeStrategy.sol
+    imports: PercentageMath (unchanged)
+
+  - src/contracts/facilitators/gsm/feeStrategy/FixedFeeStrategyFactory.sol
+    imports: VersionedInitializable (constructor added — may affect)
+
+  - src/contracts/facilitators/gsm/misc/SampleLiquidator.sol
+    imports: IERC20 (unchanged)
+
+  - src/contracts/facilitators/gsm/swapFreezer/ChainlinkOracleSwapFreezer.sol
+    imports: IPoolAddressesProvider (unchanged)
+
+  - src/contracts/facilitators/gsm/swapFreezer/GelatoOracleSwapFreezer.sol
+    imports: IPoolAddressesProvider (unchanged)
+
+  - src/contracts/facilitators/gsm/swapFreezer/OracleSwapFreezerBase.sol
+    imports: IPoolAddressesProvider, IPriceOracle (unchanged)
+
+  - src/contracts/misc/GhoAaveSteward.sol
+    imports: IPoolDataProvider, IPoolAddressesProvider, IPool, DataTypes,
+             ReserveConfiguration, IDefaultInterestRateStrategyV2, IPoolConfigurator
+    NOTE: DataTypes changes may affect. IPoolConfigurator.initReserves input struct changed.
+
+  - src/deployments/projects/aave-v3-gho-facilitator/GhoOrchestration.sol
+    imports: MarketReport (may have changed)
+
+  - src/deployments/projects/aave-v3-gho-facilitator/batches/GhoFlashMinterBatch.sol
+    imports: MarketReport (may have changed)
+
+
+================================================================================
+SECTION 14: SOLIDITY COMPILER REQUIREMENTS
+================================================================================
+
+v3.3.0: Works with solc 0.8.10+
+v3.6.0: Requires solc 0.8.26+ (for require(cond, CustomError()) syntax)
+
+foundry.toml currently: solc_version = '0.8.22'
+NEEDS: solc_version = '0.8.26' or higher (if using v3.6.0 base classes)
+
+v3.6.0 also uses evm_version = 'cancun' features in some places.
+
+
+================================================================================
+SECTION 15: SUMMARY — MINIMUM CHANGES FOR v3.6.0 POOL COMPATIBILITY
+================================================================================
+
+If the goal is ONLY to list GHO on a v3.6.0 pool (not full migration of all
+source contracts), the minimum changes are:
+
+1. Fix initialize selectors (AToken: 8→6 params, DebtToken: 7→6 params)
+2. Fix mint selector (DebtToken: 4→5 params, return type change)
+3. Fix burn return type (DebtToken: uint256 → (bool, uint256))
+4. Fix burn semantics (DebtToken: amount → scaledAmount conversion)
+5. Fix IAToken.burn selector (4→5 params, add return bool)
+6. Fix IAToken.transferOnLiquidation selector (3→5 params)
+7. Use 9-field InitReserveInput struct in deployment scripts
+8. Handle treasury/incentivesController via constructor instead of initialize
+
+KNOWN LIMITATION: handleRepayment is no longer called by v3.6.0 Pool.
+GHO repayment (burning minted GHO) will not function without a workaround.
