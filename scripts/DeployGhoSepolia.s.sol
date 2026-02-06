@@ -9,9 +9,6 @@ import {GhoOrchestration} from 'src/deployments/projects/aave-v3-gho-facilitator
 import {GhoReportTypes} from 'src/deployments/types/GhoReportTypes.sol';
 import {IGhoToken} from 'src/contracts/gho/interfaces/IGhoToken.sol';
 
-import {GhoATokenV36Wrapper} from 'scripts/wrappers/GhoATokenV36Wrapper.sol';
-import {GhoVariableDebtTokenV36Wrapper} from 'scripts/wrappers/GhoVariableDebtTokenV36Wrapper.sol';
-
 contract DeployGhoSepolia is Script {
     // Sepolia Aave V3 addresses
     address constant POOL_ADDRESSES_PROVIDER = 0xc183d9509425B9f1e08320AE1612C2Ee7de7EC4D;
@@ -32,7 +29,6 @@ contract DeployGhoSepolia is Script {
     function run() external returns (GhoReportTypes.GhoReport memory ghoReport) {
         // Get additional addresses from PoolAddressesProvider
         IPoolAddressesProvider provider = IPoolAddressesProvider(POOL_ADDRESSES_PROVIDER);
-        IPool pool = IPool(LENDING_POOL);
 
         address poolConfigurator = provider.getPoolConfigurator();
         address protocolDataProvider = provider.getPoolDataProvider();
@@ -73,18 +69,6 @@ contract DeployGhoSepolia is Script {
         // Deploy base GHO contracts using orchestration
         ghoReport = GhoOrchestration.deployGho(deployer, FLASH_MINTER_FEE, marketReport);
 
-        // Deploy v3.6.0-compatible wrapper implementations
-        console.log("\n--- Deploying v3.6.0 Wrapper Implementations ---");
-        GhoATokenV36Wrapper aTokenWrapper = new GhoATokenV36Wrapper(
-            pool,
-            COLLECTOR,      // treasury
-            address(0)      // incentivesController (not used)
-        );
-        console.log("GhoATokenV36Wrapper:           ", address(aTokenWrapper));
-
-        GhoVariableDebtTokenV36Wrapper varDebtWrapper = new GhoVariableDebtTokenV36Wrapper(pool);
-        console.log("GhoVariableDebtTokenV36Wrapper:", address(varDebtWrapper));
-
         vm.stopBroadcast();
 
         // Log deployed addresses
@@ -98,12 +82,6 @@ contract DeployGhoSepolia is Script {
 
         console.log("\n--- Aave Integration Contracts ---");
         console.log("GhoOracle:                   ", ghoReport.ghoAaveListingReport.ghoOracle);
-        console.log("GhoAToken v3.3 (impl):       ", ghoReport.ghoAaveListingReport.ghoATokenImpl);
-        console.log("GhoVarDebt v3.3 (impl):      ", ghoReport.ghoAaveListingReport.ghoVariableDebtTokenImpl);
-        console.log("GhoATokenV36Wrapper (impl):  ", address(aTokenWrapper));
-        console.log("GhoVarDebtV36Wrapper (impl): ", address(varDebtWrapper));
-        console.log("GhoDiscountRateStrategy:     ", ghoReport.ghoAaveListingReport.ghoDiscountRateStrategy);
-        console.log("UiGhoDataProvider:           ", ghoReport.ghoAaveListingReport.uiGhoDataProvider);
 
         console.log("\n--- Flash Minter ---");
         console.log("GhoFlashMinter:              ", ghoReport.ghoFlashMinterReport.ghoFlashMinter);
@@ -111,12 +89,10 @@ contract DeployGhoSepolia is Script {
         console.log("\n========================================");
 
         console.log("\n=== NEXT STEPS ===");
-        console.log("To list GHO in the v3.6.0 pool, run ListGhoInPool.s.sol with these v3.6.0 wrapper addresses:");
+        console.log("To list GHO in the pool, run ListGhoInPool.s.sol with:");
         console.log("  GhoToken:              ", ghoReport.ghoTokenReport.ghoToken);
         console.log("  GhoOracle (Chainlink): ", CHAINLINK_GHO_USD_ORACLE);
-        console.log("  ATokenImpl (v3.6.0):   ", address(aTokenWrapper));
-        console.log("  VarDebtImpl (v3.6.0):  ", address(varDebtWrapper));
-        console.log("\nNote: Use the V36Wrapper addresses, NOT the base v3.3 impl addresses.");
+        console.log("\nNote: Standard aToken/debtToken impls are derived from existing reserves at runtime.");
 
         return ghoReport;
     }

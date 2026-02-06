@@ -15,8 +15,7 @@ import {GhoReportTypes} from 'src/deployments/types/GhoReportTypes.sol';
 import {IGhoToken} from 'src/contracts/gho/interfaces/IGhoToken.sol';
 
 import {IV36PoolConfigurator} from 'scripts/interfaces/IV36PoolConfigurator.sol';
-import {GhoATokenV36Wrapper} from 'scripts/wrappers/GhoATokenV36Wrapper.sol';
-import {GhoVariableDebtTokenV36Wrapper} from 'scripts/wrappers/GhoVariableDebtTokenV36Wrapper.sol';
+import {DirectSupplier} from 'src/contracts/facilitators/aave/directSupplier/DirectSupplier.sol';
 
 contract DeployAndListGho is Script {
     // Sepolia Aave V3 addresses
@@ -37,14 +36,18 @@ contract DeployAndListGho is Script {
     // GHO bucket capacity (100M GHO)
     uint128 constant GHO_BUCKET_CAPACITY = 100_000_000 ether;
 
+    // DirectSupplier initial mint amount ($10M)
+    uint256 constant DIRECT_SUPPLIER_MINT_AMOUNT = 10_000_000 ether;
+
+    // EIP-1967 implementation storage slot
+    bytes32 constant IMPL_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
+
     // State variables to reduce stack depth
     address poolConfigurator;
     address aaveOracle;
     address defaultInterestRateStrategy;
     address ghoToken;
     address ghoOracleAddr;
-    address ghoATokenImpl;
-    address ghoVariableDebtTokenImpl;
     address ghoFlashMinter;
 
     function run() external returns (GhoReportTypes.GhoReport memory ghoReport) {
@@ -79,9 +82,23 @@ contract DeployAndListGho is Script {
         console.log("Deployer:", deployer);
         console.log("isPoolAdmin:", IACLManager(aclManager).isPoolAdmin(deployer));
 
+        // Derive standard aToken/debtToken implementations from existing reserves
+        address aTokenImpl;
+        address varDebtImpl;
+        {
+            address[] memory reserves = pool.getReservesList();
+            require(reserves.length > 0, "Need existing reserves to derive standard impl addresses");
+            DataTypes.ReserveDataLegacy memory refReserve = pool.getReserveData(reserves[0]);
+            aTokenImpl = address(uint160(uint256(vm.load(refReserve.aTokenAddress, IMPL_SLOT))));
+            varDebtImpl = address(uint160(uint256(vm.load(refReserve.variableDebtTokenAddress, IMPL_SLOT))));
+            console.log("\nDerived standard implementations from reserve:", reserves[0]);
+            console.log("  AToken impl:      ", aTokenImpl);
+            console.log("  VarDebtToken impl:", varDebtImpl);
+        }
+
         vm.startBroadcast(deployerPrivateKey);
 
-        // Step 1: Deploy GHO contracts (token, oracle, discount strategy, flash minter, etc.)
+        // Step 1: Deploy GHO contracts (token, oracle, flash minter, etc.)
         console.log("\nStep 1: Deploying base GHO contracts...");
         ghoReport = GhoOrchestration.deployGho(deployer, FLASH_MINTER_FEE, marketReport);
 
@@ -89,26 +106,10 @@ contract DeployAndListGho is Script {
         ghoOracleAddr = ghoReport.ghoAaveListingReport.ghoOracle;
         ghoFlashMinter = ghoReport.ghoFlashMinterReport.ghoFlashMinter;
 
-        // Step 2: Deploy v3.6.0-compatible wrapper implementations
-        // These inherit from the base GHO contracts but adapt the initialize/mint/burn
-        // signatures to match what the v3.6.0 PoolConfigurator and Pool expect.
-        console.log("\nStep 2: Deploying v3.6.0 wrapper implementations...");
-        GhoATokenV36Wrapper aTokenWrapper = new GhoATokenV36Wrapper(
-            pool,
-            COLLECTOR,      // treasury
-            address(0)      // incentivesController (not used)
-        );
-        ghoATokenImpl = address(aTokenWrapper);
-        console.log("  GhoATokenV36Wrapper:           ", ghoATokenImpl);
-
-        GhoVariableDebtTokenV36Wrapper varDebtWrapper = new GhoVariableDebtTokenV36Wrapper(pool);
-        ghoVariableDebtTokenImpl = address(varDebtWrapper);
-        console.log("  GhoVariableDebtTokenV36Wrapper:", ghoVariableDebtTokenImpl);
-
         _logDeployment(ghoReport);
 
-        // Step 3: Set oracle source for GHO token
-        console.log("\nStep 3: Setting oracle source...");
+        // Step 2: Set oracle source for GHO token
+        console.log("\nStep 2: Setting oracle source...");
         address[] memory assets = new address[](1);
         address[] memory sources = new address[](1);
         assets[0] = ghoToken;
@@ -116,7 +117,7 @@ contract DeployAndListGho is Script {
         IAaveOracle(aaveOracle).setAssetSources(assets, sources);
         console.log("  Oracle source set to:", CHAINLINK_GHO_USD_ORACLE);
 
-        // Step 4: Prepare interest rate data
+        // Step 3: Prepare interest rate data
         bytes memory rateData = abi.encode(
             IDefaultInterestRateStrategyV2.InterestRateData({
                 optimalUsageRatio: 90_00,
@@ -126,12 +127,12 @@ contract DeployAndListGho is Script {
             })
         );
 
-        // Step 5: Initialize GHO reserve using v3.6.0 struct (9 fields)
-        console.log("\nStep 4: Initializing reserve (v3.6.0 struct)...");
+        // Step 4: Initialize GHO reserve using standard aToken/debtToken implementations
+        console.log("\nStep 3: Initializing reserve with standard implementations...");
         IV36PoolConfigurator.InitReserveInput[] memory input = new IV36PoolConfigurator.InitReserveInput[](1);
         input[0] = IV36PoolConfigurator.InitReserveInput({
-            aTokenImpl: ghoATokenImpl,
-            variableDebtTokenImpl: ghoVariableDebtTokenImpl,
+            aTokenImpl: aTokenImpl,
+            variableDebtTokenImpl: varDebtImpl,
             underlyingAsset: ghoToken,
             aTokenName: 'sepUBC AIEN',
             aTokenSymbol: 'sepUBC-AIEN',
@@ -144,8 +145,8 @@ contract DeployAndListGho is Script {
         IV36PoolConfigurator(poolConfigurator).initReserves(input);
         console.log("  Reserve initialized");
 
-        // Step 6: Configure GHO as collateral
-        console.log("\nStep 5: Configuring as collateral...");
+        // Step 5: Configure GHO as collateral
+        console.log("\nStep 4: Configuring as collateral...");
         IPoolConfigurator(poolConfigurator).configureReserveAsCollateral(
             ghoToken,
             80_00,
@@ -154,26 +155,31 @@ contract DeployAndListGho is Script {
         );
         console.log("  Collateral config set (LTV 80%, LT 85%, LB 105%)");
 
-        // Step 7: Set reserve parameters
-        console.log("\nStep 6: Setting reserve parameters...");
+        // Step 6: Set reserve parameters
+        console.log("\nStep 5: Setting reserve parameters...");
         IPoolConfigurator(poolConfigurator).setReserveFactor(ghoToken, 10_00);
         IPoolConfigurator(poolConfigurator).setBorrowCap(ghoToken, 5_000_000);
         console.log("  Reserve factor: 10%, Borrow cap: 5M");
 
-        // Step 8: Enable borrowing
-        console.log("\nStep 7: Enabling borrowing...");
+        // Step 7: Enable borrowing
+        console.log("\nStep 6: Enabling borrowing...");
         IPoolConfigurator(poolConfigurator).setReserveBorrowing(ghoToken, true);
         console.log("  Borrowing enabled");
 
-        // Step 9: Grant facilitator manager role and add facilitators
-        console.log("\nStep 8: Adding facilitators...");
+        // Step 8: Deploy DirectSupplier facilitator, mint and supply $10M
+        console.log("\nStep 7: Deploying DirectSupplier facilitator...");
         bytes32 facilitatorManagerRole = IGhoToken(ghoToken).FACILITATOR_MANAGER_ROLE();
         IGhoToken(ghoToken).grantRole(facilitatorManagerRole, deployer);
         console.log("  FACILITATOR_MANAGER_ROLE granted to deployer");
 
-        address ghoAToken = pool.getReserveAToken(ghoToken);
-        IGhoToken(ghoToken).addFacilitator(ghoAToken, 'Aave V3 Sepolia Pool', GHO_BUCKET_CAPACITY);
-        console.log("  GhoAToken facilitator added (100M capacity)");
+        DirectSupplier directSupplier = new DirectSupplier(LENDING_POOL, ghoToken, deployer);
+        console.log("  DirectSupplier deployed:", address(directSupplier));
+
+        IGhoToken(ghoToken).addFacilitator(address(directSupplier), 'Direct Supplier', GHO_BUCKET_CAPACITY);
+        console.log("  DirectSupplier added as facilitator (100M capacity)");
+
+        directSupplier.mintAndSupply(DIRECT_SUPPLIER_MINT_AMOUNT);
+        console.log("  Minted and supplied 10M GHO to pool");
 
         vm.stopBroadcast();
 
@@ -182,9 +188,9 @@ contract DeployAndListGho is Script {
         console.log("=== DEPLOYMENT COMPLETE ===");
         console.log("========================================");
         console.log("GhoToken:                    ", ghoToken);
-        console.log("GhoAToken (proxy):           ", ghoAToken);
-        console.log("GhoATokenV36Wrapper (impl):  ", ghoATokenImpl);
-        console.log("GhoVarDebtV36Wrapper (impl): ", ghoVariableDebtTokenImpl);
+        console.log("AToken impl (standard):      ", aTokenImpl);
+        console.log("VarDebtToken impl (standard):", varDebtImpl);
+        console.log("DirectSupplier:              ", address(directSupplier));
         console.log("FlashMinter:                 ", ghoFlashMinter);
         console.log("========================================");
 
@@ -233,10 +239,6 @@ contract DeployAndListGho is Script {
         console.log("\n--- Aave Integration Contracts ---");
         console.log("GhoOracle (deployed):        ", report.ghoAaveListingReport.ghoOracle);
         console.log("Chainlink Oracle (used):     ", CHAINLINK_GHO_USD_ORACLE);
-        console.log("GhoATokenV36 (impl):         ", ghoATokenImpl);
-        console.log("GhoVarDebtV36 (impl):        ", ghoVariableDebtTokenImpl);
-        console.log("GhoDiscountRateStrategy:     ", report.ghoAaveListingReport.ghoDiscountRateStrategy);
-        console.log("UiGhoDataProvider:           ", report.ghoAaveListingReport.uiGhoDataProvider);
 
         console.log("\n--- Flash Minter ---");
         console.log("GhoFlashMinter:              ", report.ghoFlashMinterReport.ghoFlashMinter);
