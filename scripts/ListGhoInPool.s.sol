@@ -93,10 +93,10 @@ contract ListGhoToken is Script {
             aTokenImpl: ATOKEN_IMPL,
             variableDebtTokenImpl: VAR_DEBT_TOKEN_IMPL,
             underlyingAsset: GHO_TOKEN,
-            aTokenName: 'sepUBC GHO',
-            aTokenSymbol: 'sepUBC-GHO',
-            variableDebtTokenName: 'sepUBC Variable Debt GHO',
-            variableDebtTokenSymbol: 'sepUBC-varDebt-GHO',
+            aTokenName: 'sepUBC AIEN',
+            aTokenSymbol: 'sepUBC-AIEN',
+            variableDebtTokenName: 'sepUBC Variable Debt AIEN',
+            variableDebtTokenSymbol: 'sepUBC-varDebt-AIEN',
             params: bytes(''),
             interestRateData: rateData
         });
