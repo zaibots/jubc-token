@@ -39,26 +39,39 @@ You can find all audit reports under the [audits](./audits/) folder
 
 | Contract | Address |
 |----------|---------|
-| AIEN Token | [`0x9f88a8ad79532ae619e4b70c520f534e78a5ba18`](https://sepolia.etherscan.io/address/0x9f88a8ad79532ae619e4b70c520f534e78a5ba18) |
-| UpgradeableGhoToken (proxy) | [`0x2b119c4a2a7612fbb8a1ca9936b15dd2480178f4`](https://sepolia.etherscan.io/address/0x2b119c4a2a7612fbb8a1ca9936b15dd2480178f4) |
+| AIEN Token | [`0x956fB81384efEEDaC8a3598444cc9f602855c461`](https://sepolia.etherscan.io/address/0x956fB81384efEEDaC8a3598444cc9f602855c461) |
+| UpgradeableGhoToken (proxy) | [`0xd1cB80baA1E8d706e327Df6102A9eE225Fa0E614`](https://sepolia.etherscan.io/address/0xd1cB80baA1E8d706e327Df6102A9eE225Fa0E614) |
 
 ### Aave V3 Pool Integration
 
 | Contract | Address |
 |----------|---------|
-| sepUBC AIEN (aToken proxy) | [`0x6254d6b5317c80295aca3085ad4d9e86fad5ddea`](https://sepolia.etherscan.io/address/0x6254d6b5317c80295aca3085ad4d9e86fad5ddea) |
-| sepUBC Variable Debt AIEN (varDebt proxy) | [`0x3e0bf30eac943fa36372463ced9f262ad38d85e3`](https://sepolia.etherscan.io/address/0x3e0bf30eac943fa36372463ced9f262ad38d85e3) |
-| GhoATokenV36Wrapper (impl) | [`0x6c08bd68e2ffdd93d13b2e54227cd6468551d0f8`](https://sepolia.etherscan.io/address/0x6c08bd68e2ffdd93d13b2e54227cd6468551d0f8) |
-| GhoVarDebtV36Wrapper (impl) | [`0xa24683acfdb7b64ef89b0465c90702f06f0fc428`](https://sepolia.etherscan.io/address/0xa24683acfdb7b64ef89b0465c90702f06f0fc428) |
+| sepUBC AIEN (aToken proxy) | [`0x10791Ea21D8B789026DB071fe3F278BbE55a3853`](https://sepolia.etherscan.io/address/0x10791Ea21D8B789026DB071fe3F278BbE55a3853) |
+| sepUBC Variable Debt AIEN (varDebt proxy) | [`0x6AC70d3F636eAA45b9821e4770dee039e5CCDBf8`](https://sepolia.etherscan.io/address/0x6AC70d3F636eAA45b9821e4770dee039e5CCDBf8) |
+| AToken impl (standard) | [`0x7a4c67d348f771261a59a00F0b9883873F97acfE`](https://sepolia.etherscan.io/address/0x7a4c67d348f771261a59a00F0b9883873F97acfE) |
+| VariableDebtToken impl (standard) | [`0xC2Fe08be2d3a8296A1a1D8a540f707B07B2b1d99`](https://sepolia.etherscan.io/address/0xC2Fe08be2d3a8296A1a1D8a540f707B07B2b1d99) |
+| Interest Rate Strategy | [`0xa9ed00650C6149E2Def7EEb5e67C3EeEeFe79154`](https://sepolia.etherscan.io/address/0xa9ed00650C6149E2Def7EEb5e67C3EeEeFe79154) |
 
-### Supporting Contracts
+### Reserve Configuration
+
+- LTV: 80%, Liquidation Threshold: 85%, Liquidation Bonus: 105%
+- Reserve Factor: 10%, Supply Cap: 10M, Borrow Cap: 5M
+- Borrowing: enabled
+- Interest Rates: optimal usage 90%, slope1 4%, slope2 75%
+
+### Facilitators
+
+| Contract | Address | Capacity |
+|----------|---------|----------|
+| DirectSupplier | [`0xbCe23F05D4CB9536ED61A8d07eCBdd12FddCB7CA`](https://sepolia.etherscan.io/address/0xbCe23F05D4CB9536ED61A8d07eCBdd12FddCB7CA) | 100M AIEN (10M minted) |
+| GhoFlashMinter | [`0x69ab14D75581F5dC66b0358f5770D0D7b82EedEE`](https://sepolia.etherscan.io/address/0x69ab14D75581F5dC66b0358f5770D0D7b82EedEE) | — |
+
+### Oracle
 
 | Contract | Address |
 |----------|---------|
-| GhoOracle | [`0xb5b2dcbb42ac1fa5e40082886a6308978c65e867`](https://sepolia.etherscan.io/address/0xb5b2dcbb42ac1fa5e40082886a6308978c65e867) |
-| GhoDiscountRateStrategy | [`0x9c879e18e23fb4690219303488edd5bb9e6613cb`](https://sepolia.etherscan.io/address/0x9c879e18e23fb4690219303488edd5bb9e6613cb) |
-| GhoFlashMinter | [`0x599d82163932286b72b1a87d2520caa34a0b2b4f`](https://sepolia.etherscan.io/address/0x599d82163932286b72b1a87d2520caa34a0b2b4f) |
-| UiGhoDataProvider | [`0xafc1d9403d01c7e5b37aae2c38357eef972eb1eb`](https://sepolia.etherscan.io/address/0xafc1d9403d01c7e5b37aae2c38357eef972eb1eb) |
+| GhoOracle (deployed) | [`0x56Cf309E5f38d0a29BCa2FFCeC98e7DB90cb5DA2`](https://sepolia.etherscan.io/address/0x56Cf309E5f38d0a29BCa2FFCeC98e7DB90cb5DA2) |
+| Chainlink GHO/USD (used) | [`0xB0C712f98daE15264c8E26132BCC91C40aD4d5F9`](https://sepolia.etherscan.io/address/0xB0C712f98daE15264c8E26132BCC91C40aD4d5F9) |
 
 ### Sepolia Pool Addresses
 
@@ -67,6 +80,9 @@ You can find all audit reports under the [audits](./audits/) folder
 | Pool | [`0xAf29b85C97B28490E00A090bD1b4B552c69C7559`](https://sepolia.etherscan.io/address/0xAf29b85C97B28490E00A090bD1b4B552c69C7559) |
 | PoolAddressesProvider | [`0xc183d9509425B9f1e08320AE1612C2Ee7de7EC4D`](https://sepolia.etherscan.io/address/0xc183d9509425B9f1e08320AE1612C2Ee7de7EC4D) |
 | PoolConfigurator | [`0x888C7478060755Bb3E796D2F8534821202285aF1`](https://sepolia.etherscan.io/address/0x888C7478060755Bb3E796D2F8534821202285aF1) |
+| ACL Manager | [`0xf5ef7CaF1444a1396e909e07325f3a5Ff99dA69A`](https://sepolia.etherscan.io/address/0xf5ef7CaF1444a1396e909e07325f3a5Ff99dA69A) |
+| Aave Oracle | [`0xdA55C5b54655819118EeF2c32b8ff3b022a7Cb8c`](https://sepolia.etherscan.io/address/0xdA55C5b54655819118EeF2c32b8ff3b022a7Cb8c) |
+| Treasury/Collector | [`0x1Bd0091405f812977774CB91c4c3682118D3409a`](https://sepolia.etherscan.io/address/0x1Bd0091405f812977774CB91c4c3682118D3409a) |
 
 ## Development
 

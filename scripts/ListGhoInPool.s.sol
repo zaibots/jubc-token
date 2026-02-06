@@ -12,13 +12,14 @@ import {DataTypes} from 'aave-v3-origin/contracts/protocol/libraries/types/DataT
 import {IGhoToken} from 'src/contracts/gho/interfaces/IGhoToken.sol';
 
 import {IV36PoolConfigurator} from 'scripts/interfaces/IV36PoolConfigurator.sol';
+import {DirectSupplier} from 'src/contracts/facilitators/aave/directSupplier/DirectSupplier.sol';
 
 /**
  * @title ListGhoToken
- * @notice Script to list a GHO token fork on a v3.6.0 Aave V3 deployment (e.g. Sepolia)
- * @dev Update the GHO_TOKEN, GHO_ORACLE, ATOKEN_IMPL, and VAR_DEBT_TOKEN_IMPL addresses before running.
- *      ATOKEN_IMPL and VAR_DEBT_TOKEN_IMPL must be v3.6.0 wrapper contracts
- *      (GhoATokenV36Wrapper, GhoVariableDebtTokenV36Wrapper).
+ * @notice Script to list a GHO token on a v3.6.0 Aave V3 deployment (e.g. Sepolia)
+ *         using standard aToken/debtToken implementations and a DirectSupplier facilitator.
+ * @dev Update the GHO_TOKEN and GHO_ORACLE addresses before running.
+ *      Standard aToken/debtToken implementations are derived from existing reserves at runtime.
  */
 contract ListGhoToken is Script {
     // ============ Sepolia Aave V3 Deployment Addresses ============
@@ -33,20 +34,20 @@ contract ListGhoToken is Script {
     address constant GHO_TOKEN = 0x65474c0ACBeA902E3d0411b8831cC1028571eE49;
     address constant GHO_ORACLE = 0xB0C712f98daE15264c8E26132BCC91C40aD4d5F9;
 
-    // GHO Token v3.6.0 wrapper implementations - UPDATE THESE after deploying wrapper contracts
-    address constant ATOKEN_IMPL = 0xeb2Fe364c15Ee4689E0dF8281B58b687e83CBe0a;
-    address constant VAR_DEBT_TOKEN_IMPL = 0x9F712B2567940E646a8e798f72a3f1a55454fE27;
-
     // GHO bucket capacity
     uint128 constant GHO_BUCKET_CAPACITY = 100_000_000 ether;
+
+    // DirectSupplier initial mint amount ($10M)
+    uint256 constant DIRECT_SUPPLIER_MINT_AMOUNT = 10_000_000 ether;
+
+    // EIP-1967 implementation storage slot
+    bytes32 constant IMPL_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
 
     function run() external {
         require(GHO_TOKEN != address(0), 'GHO_TOKEN address not set');
         require(GHO_ORACLE != address(0), 'GHO_ORACLE address not set');
-        require(ATOKEN_IMPL != address(0), 'ATOKEN_IMPL address not set');
-        require(VAR_DEBT_TOKEN_IMPL != address(0), 'VAR_DEBT_TOKEN_IMPL address not set');
 
-        console.log('=== Listing GHO Token (v3.6.0 compatible) ===');
+        console.log('=== Listing GHO Token (standard aToken/debtToken) ===');
         console.log('');
 
         IPoolConfigurator configurator = IPoolConfigurator(POOL_CONFIGURATOR);
@@ -59,10 +60,21 @@ contract ListGhoToken is Script {
         console.log('isPoolAdmin:', acl.isPoolAdmin(deployer));
         console.log('');
 
+        // Derive standard aToken/debtToken implementations from existing reserves
+        address aTokenImpl;
+        address varDebtImpl;
+        {
+            address[] memory reserves = pool.getReservesList();
+            require(reserves.length > 0, 'Need existing reserves to derive standard impl addresses');
+            DataTypes.ReserveDataLegacy memory refReserve = pool.getReserveData(reserves[0]);
+            aTokenImpl = address(uint160(uint256(vm.load(refReserve.aTokenAddress, IMPL_SLOT))));
+            varDebtImpl = address(uint160(uint256(vm.load(refReserve.variableDebtTokenAddress, IMPL_SLOT))));
+        }
+
         console.log('GHO Token:', GHO_TOKEN);
         console.log('GHO Oracle:', GHO_ORACLE);
-        console.log('AToken Impl (v3.6.0 wrapper):', ATOKEN_IMPL);
-        console.log('VarDebt Impl (v3.6.0 wrapper):', VAR_DEBT_TOKEN_IMPL);
+        console.log('AToken Impl (standard):', aTokenImpl);
+        console.log('VarDebt Impl (standard):', varDebtImpl);
         console.log('');
 
         vm.startBroadcast();
@@ -86,12 +98,12 @@ contract ListGhoToken is Script {
             })
         );
 
-        // Step 3: Initialize GHO reserve using v3.6.0 struct (9 fields)
-        console.log('Step 2: Initializing reserve (v3.6.0 struct)...');
+        // Step 3: Initialize GHO reserve using standard aToken/debtToken implementations
+        console.log('Step 2: Initializing reserve with standard implementations...');
         IV36PoolConfigurator.InitReserveInput[] memory input = new IV36PoolConfigurator.InitReserveInput[](1);
         input[0] = IV36PoolConfigurator.InitReserveInput({
-            aTokenImpl: ATOKEN_IMPL,
-            variableDebtTokenImpl: VAR_DEBT_TOKEN_IMPL,
+            aTokenImpl: aTokenImpl,
+            variableDebtTokenImpl: varDebtImpl,
             underlyingAsset: GHO_TOKEN,
             aTokenName: 'sepUBC AIEN',
             aTokenSymbol: 'sepUBC-AIEN',
@@ -126,21 +138,29 @@ contract ListGhoToken is Script {
         configurator.setReserveBorrowing(GHO_TOKEN, true);
         console.log('  Borrowing enabled');
 
-        // Step 7: Grant facilitator manager role and add GhoAToken as facilitator
-        console.log('Step 6: Adding facilitator...');
+        // Step 7: Deploy DirectSupplier facilitator, mint and supply $10M
+        console.log('Step 6: Deploying DirectSupplier facilitator...');
         bytes32 facilitatorManagerRole = IGhoToken(GHO_TOKEN).FACILITATOR_MANAGER_ROLE();
         IGhoToken(GHO_TOKEN).grantRole(facilitatorManagerRole, deployer);
-        address ghoAToken = pool.getReserveAToken(GHO_TOKEN);
-        IGhoToken(GHO_TOKEN).addFacilitator(ghoAToken, 'Aave V3 Sepolia Pool', GHO_BUCKET_CAPACITY);
-        console.log('  Facilitator added');
+
+        DirectSupplier directSupplier = new DirectSupplier(POOL, GHO_TOKEN, deployer);
+        console.log('  DirectSupplier deployed:', address(directSupplier));
+
+        IGhoToken(GHO_TOKEN).addFacilitator(address(directSupplier), 'Direct Supplier', GHO_BUCKET_CAPACITY);
+        console.log('  DirectSupplier added as facilitator (100M capacity)');
+
+        directSupplier.mintAndSupply(DIRECT_SUPPLIER_MINT_AMOUNT);
+        console.log('  Minted and supplied 10M GHO to pool');
 
         vm.stopBroadcast();
 
         // Verify
         console.log('');
         console.log('=== Verification ===');
+        address ghoAToken = pool.getReserveAToken(GHO_TOKEN);
         console.log('aToken address:', ghoAToken);
         console.log('Reserve listed:', ghoAToken != address(0));
+        console.log('DirectSupplier:', address(directSupplier));
         console.log('');
         console.log('=== GHO Token Listed Successfully! ===');
     }
