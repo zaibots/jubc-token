@@ -1,0 +1,24 @@
+# 💎 Zaibots Token (AIEN): Compute Commodity
+
+This repository manages the **Physical ID and Token Logic** for **AIEN** (formerly GHO). AIEN is not a stablecoin; it is a **Compute Commodity** backed by the Zaibots protocol.
+
+**Core Mandate:** Ensure the stability and bit-perfect distribution of the AIEN token.
+
+## 🧬 Token Identity
+- **Name**: **AIEN** (Zaibots Compute Commodity).
+- **Substrate**: ERC-20 (Based on Gho Origin).
+- **Mechanism**: Minted/Burned via Facilitators within the Zaibots JUBC protocol.
+
+## 🛠️ Technical Strikes
+- **Facilitator Management**: Implementation of the Zaibots Aave V3 Pool as the primary facilitator.
+- **Compute Backing**: Logic to link token availability to compute capacity or collateralized USDC.
+- **Joyfork Integration**: Mapping AIEN nonces to physical substrate IDs using the Joyfork V6 codec.
+
+## ⚖️ Sovereign Mandate for Agents
+1.  **Bit-Perfect Minting**: Verify facilitator buckets and minting permissions before any strike.
+2.  **Clinical Security**: All changes to the token logic MUST be ratified by the 8004 TEE Oracle multi-sig.
+3.  **Hardened Substrate**: The AIEN token is a core financial primitive; treat it with forensic reverence.
+
+---
+*Status: Clinical Realization (Zaibots Organization)*  
+*Mandate: Commodity Integrity*
